@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>KAMA Camera</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Sarabun",sans-serif;background:#f1f5f9;color:#0f172a;min-height:100vh;display:flex;justify-content:center}
+  #app{width:100%;max-width:480px;padding:16px;display:flex;flex-direction:column;gap:12px}
+  h1{font-size:1.1rem;margin:0}
+  .sub{font-size:.9rem;color:#475569}
+  .card{background:#fff;border-radius:16px;padding:12px;box-shadow:0 1px 3px #0002}
+  .stage{position:relative;width:100%;aspect-ratio:3/4;background:#000;border-radius:12px;overflow:hidden}
+  .stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  #video{transform:scaleX(-1)}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:.85rem}
+  .badge{padding:4px 10px;border-radius:999px;background:#e2e8f0;color:#334155}
+  .badge.ok{background:#dcfce7;color:#166534}
+  .badge.ng{background:#fee2e2;color:#991b1b}
+  button{width:100%;padding:14px;border:0;border-radius:14px;font-size:1rem;background:#2563eb;color:#fff;margin-top:8px}
+  button.sec{background:#e2e8f0;color:#0f172a}
+  button:disabled{opacity:.45}
+  .msg{padding:12px;border-radius:12px;font-size:.92rem;line-height:1.55;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;white-space:pre-line}
+  .msg.ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
+  .hide{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <div>
+    <h1 id="title">KAMA</h1>
+    <div class="sub" id="who"></div>
+  </div>
+
+  <div id="blocked" class="msg hide"></div>
+
+  <div id="main" class="card hide">
+    <div class="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="shot" class="hide"></canvas>
+    </div>
+    <div class="badges">
+      <span class="badge" id="bCam"></span>
+      <span class="badge" id="bGps"></span>
+      <span class="badge" id="bTime"></span>
+    </div>
+    <div id="camHelp" class="msg hide" style="margin-top:8px"></div>
+    <div id="gpsHelp" class="msg hide" style="margin-top:8px"></div>
+    <button id="btnShot" disabled></button>
+    <button id="btnConfirm" class="hide" disabled></button>
+    <button id="btnRetake" class="sec hide"></button>
+    <button id="btnGpsRetry" class="sec hide"></button>
+  </div>
+
+  <div id="done" class="msg ok hide"></div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ---- ข้อความ 2 ภาษา ----
+  var T = {
+    th: {
+      title: 'ถ่ายรูปยืนยันลงเวลา', hello: 'คุณ ',
+      act_clockIn: 'ลงเวลาเข้างาน', act_clockOut: 'ลงเวลาออกงาน',
+      cam_wait: 'กล้อง: กำลังเปิด...', cam_ok: 'กล้อง: พร้อม', cam_ng: 'กล้อง: เปิดไม่ได้',
+      gps_wait: 'GPS: กำลังหาตำแหน่ง...', gps_ok: 'GPS: พร้อม', gps_ng: 'GPS: ไม่ได้',
+      shot: 'ถ่ายรูป', retake: 'ถ่ายใหม่', confirm: 'ยืนยันและลงเวลา', gps_retry: 'ขอตำแหน่งใหม่',
+      confirm_wait_gps: 'รอตำแหน่ง GPS...',
+      no_opener: 'หน้านี้ใช้ได้เฉพาะเมื่อเปิดจากปุ่มลงเวลาในแอปลงเวลา\nกรุณากลับไปที่แอปแล้วกดปุ่มลงเวลาใหม่',
+      bad_origin: 'ไม่สามารถยืนยันแอปต้นทางได้ กรุณากลับไปที่แอปแล้วลองใหม่',
+      expired: 'หมดเวลา กรุณาปิดแท็บนี้ แล้วกดลงเวลาในแอปใหม่',
+      cam_err: 'เปิดกล้องไม่ได้\nกรุณาอนุญาตการใช้กล้องให้เว็บไซต์นี้ แล้วโหลดหน้าใหม่',
+      gps_denied_ios: 'ยังไม่ได้อนุญาตตำแหน่ง\niPhone: ตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่ง > เปิด และ เว็บไซต์ Safari > ขณะใช้งานแอป\nใน Safari กด aA > การตั้งค่าเว็บไซต์ > ตำแหน่ง > อนุญาต แล้วกดขอตำแหน่งใหม่',
+      gps_denied_and: 'ยังไม่ได้อนุญาตตำแหน่ง\nกดไอคอนแม่กุญแจข้างช่องที่อยู่เว็บ > สิทธิ์ > ตำแหน่ง > อนุญาต แล้วกดขอตำแหน่งใหม่\nและเปิด Location ของเครื่องด้วย',
+      gps_fail: 'หาตำแหน่งไม่ได้\nเปิด Location ของเครื่อง และเปิด Wi-Fi ไว้ แล้วกดขอตำแหน่งใหม่',
+      sent: 'ส่งข้อมูลกลับแอปแล้ว\nกรุณาปิดแท็บนี้ หรือกลับไปที่แอปลงเวลา',
+      secs: ' วินาที'
+    },
+    en: {
+      title: 'Take attendance photo', hello: '',
+      act_clockIn: 'Clock in', act_clockOut: 'Clock out',
+      cam_wait: 'Camera: starting...', cam_ok: 'Camera: ready', cam_ng: 'Camera: unavailable',
+      gps_wait: 'GPS: locating...', gps_ok: 'GPS: ready', gps_ng: 'GPS: failed',
+      shot: 'Take photo', retake: 'Retake', confirm: 'Confirm and clock', gps_retry: 'Request location again',
+      confirm_wait_gps: 'Waiting for GPS...',
+      no_opener: 'This page only works when opened from the clock button in the attendance app.\nPlease go back to the app and tap the button again.',
+      bad_origin: 'Could not verify the source app. Please go back to the app and try again.',
+      expired: 'Timed out. Please close this tab and tap the clock button in the app again.',
+      cam_err: 'Cannot open the camera.\nPlease allow camera access for this site, then reload.',
+      gps_denied_ios: 'Location is not allowed.\niPhone: Settings > Privacy & Security > Location Services > On, and Safari Websites > While Using.\nIn Safari tap aA > Website Settings > Location > Allow, then request location again.',
+      gps_denied_and: 'Location is not allowed.\nTap the lock icon next to the address > Permissions > Location > Allow, then request again.\nAlso turn on Location on the device.',
+      gps_fail: 'Could not get your location.\nTurn on Location and Wi-Fi, then request again.',
+      sent: 'Sent back to the app.\nPlease close this tab or return to the attendance app.',
+      secs: ' s'
+    }
+  };
+  var lang = 'th';
+  var t = function (k) { return (T[lang] && T[lang][k]) || T.th[k] || k; };
+
+  // ---- ตรวจที่มา: ยอมรับ origin ของ Apps Script เท่านั้น ----
+  var APP_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/;
+  var SESSION_MS = 120000;           // 2 นาที
+  var appOrigin = null, nonce = null, action = null;
+  var photo = null, gps = null, gpsAcc = null, camReady = false, stream = null;
+  var deadline = 0, tick = null, finished = false;
+  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+
+  function show(id, on) { $(id).classList.toggle('hide', !on); }
+  function setBadge(id, text, cls) { var e = $(id); e.textContent = text; e.className = 'badge' + (cls ? ' ' + cls : ''); }
+  function block(msgKey) { show('main', false); show('blocked', true); $('blocked').textContent = t(msgKey); stopAll(); }
+
+  function stopAll() {
+    if (stream) { stream.getTracks().forEach(function (tr) { tr.stop(); }); stream = null; }
+    if (tick) { clearInterval(tick); tick = null; }
+  }
+
+  // ---- เริ่มต้น: ต้องมีแอปต้นทาง (opener) ----
+  if (!window.opener || window.opener === window) {
+    $('title').textContent = t('title');
+    block('no_opener');
+    return;
+  }
+
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || d.type !== 'cam-init' || appOrigin) return;            // รับ init ได้ครั้งเดียว
+    if (e.source !== window.opener || !APP_ORIGIN_RE.test(e.origin)) { block('bad_origin'); return; }
+    if (typeof d.nonce !== 'string' || d.nonce.length < 8) { block('bad_origin'); return; }
+    appOrigin = e.origin; nonce = d.nonce; action = (d.action === 'clockOut') ? 'clockOut' : 'clockIn';
+    lang = (d.lang === 'en') ? 'en' : 'th';
+    start(typeof d.name === 'string' ? d.name.slice(0, 80) : '');
+  });
+
+  // แจ้งแอปต้นทางว่าพร้อมรับ init (ไม่ส่งข้อมูลใดๆ)
+  try { window.opener.postMessage({ type: 'cam-ready' }, '*'); } catch (err) { block('no_opener'); }
+
+  function start(name) {
+    $('title').textContent = t('title');
+    $('who').textContent = (name ? t('hello') + name + ' · ' : '') + t('act_' + action);
+    $('btnShot').textContent = t('shot'); $('btnRetake').textContent = t('retake');
+    $('btnConfirm').textContent = t('confirm'); $('btnGpsRetry').textContent = t('gps_retry');
+    show('main', true);
+    setBadge('bCam', t('cam_wait')); setBadge('bGps', t('gps_wait'));
+    deadline = Date.now() + SESSION_MS;
+    tick = setInterval(onTick, 500);
+    startCamera();
+    startGps();
+  }
+
+  function onTick() {
+    var left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+    setBadge('bTime', left + t('secs'), left <= 20 ? 'ng' : '');
+    if (left <= 0 && !finished) { finished = true; show('main', false); show('blocked', true); $('blocked').textContent = t('expired'); stopAll(); }
+  }
+
+  // ---- กล้อง ----
+  function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail(); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }).then(function (s) {
+      stream = s; $('video').srcObject = s; camReady = true;
+      setBadge('bCam', t('cam_ok'), 'ok'); $('btnShot').disabled = false;
+    }).catch(camFail);
+  }
+  function camFail() {
+    setBadge('bCam', t('cam_ng'), 'ng');
+    $('btnShot').disabled = true;
+    $('camHelp').textContent = t('cam_err'); show('camHelp', true);
+  }
+
+  // ---- GPS: รอบแรกเร็ว (แคช ≤2 นาที) ถ้าไม่ได้ค่อยลองแม่นยำสูง เหมือนในแอป ----
+  function startGps() {
+    gps = null; show('gpsHelp', false); show('btnGpsRetry', false);
+    setBadge('bGps', t('gps_wait')); updateConfirm();
+    if (!navigator.geolocation) { gpsFail({ code: 2 }); return; }
+    navigator.geolocation.getCurrentPosition(gpsOk, function (er) {
+      if (er && er.code === 1) { gpsFail(er); return; }
+      navigator.geolocation.getCurrentPosition(gpsOk, gpsFail, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 120000 });
+  }
+  function gpsOk(p) {
+    gps = [p.coords.latitude, p.coords.longitude]; gpsAcc = Math.round(p.coords.accuracy);
+    setBadge('bGps', t('gps_ok') + ' ±' + gpsAcc + ' m', 'ok'); show('gpsHelp', false); show('btnGpsRetry', false);
+    updateConfirm();
+  }
+  function gpsFail(er) {
+    gps = null; setBadge('bGps', t('gps_ng'), 'ng');
+    var k = (er && er.code === 1) ? (isIOS ? 'gps_denied_ios' : 'gps_denied_and') : 'gps_fail';
+    $('gpsHelp').textContent = t(k); show('gpsHelp', true); show('btnGpsRetry', true); updateConfirm();
+  }
+  $('btnGpsRetry').onclick = startGps;
+
+  // ---- ถ่ายรูป: ย่อไม่เกิน 640px และกลับด้านเหมือน capturePhoto ในแอป ----
+  $('btnShot').onclick = function () {
+    var v = $('video');
+    if (!camReady || !v.videoWidth) return;
+    var MAX_W = 640, w = v.videoWidth, h = v.videoHeight;
+    if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
+    var c = $('shot'); c.width = w; c.height = h;
+    var ctx = c.getContext('2d'); ctx.save(); ctx.scale(-1, 1); ctx.drawImage(v, -w, 0, w, h); ctx.restore();
+    photo = c.toDataURL('image/jpeg', 0.7);
+    show('shot', true); show('video', false);
+    show('btnShot', false); show('btnConfirm', true); show('btnRetake', true);
+    updateConfirm();
+  };
+  $('btnRetake').onclick = function () {
+    photo = null; show('shot', false); show('video', true);
+    show('btnShot', true); show('btnConfirm', false); show('btnRetake', false);
+  };
+
+  // ปุ่มยืนยันต้องมีทั้งรูปและพิกัด (ส่งพิกัดทุกครั้ง)
+  function updateConfirm() {
+    var b = $('btnConfirm');
+    b.disabled = !(photo && gps);
+    b.textContent = (photo && !gps) ? t('confirm_wait_gps') : t('confirm');
+  }
+
+  $('btnConfirm').onclick = function () {
+    if (!photo || !gps || finished) return;
+    finished = true;
+    try {
+      window.opener.postMessage({ type: 'cam-result', nonce: nonce, action: action, photo: photo, gps: gps, acc: gpsAcc }, appOrigin);
+    } catch (err) { finished = false; block('no_opener'); return; }
+    stopAll(); show('main', false); show('done', true); $('done').textContent = t('sent');
+    setTimeout(function () { try { window.close(); } catch (e) {} }, 400);   // ถ้าเบราว์เซอร์ปิดเองไม่ได้ ข้อความด้านบนจะค้างให้ผู้ใช้ปิด
+  };
+})();
+</script>
+</body>
+</html>
