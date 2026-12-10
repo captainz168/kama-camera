@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KAMA Camera Test</title>
+<style>
+  body{font-family:sans-serif;margin:0;padding:16px;background:#f3f4f6;color:#111}
+  h1{font-size:1.1rem;margin:0 0 12px}
+  .box{background:#fff;border-radius:12px;padding:12px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+  video,img{width:100%;border-radius:10px;background:#000;max-height:60vh;object-fit:cover}
+  button{width:100%;padding:14px;border:0;border-radius:12px;background:#2563eb;color:#fff;font-size:1rem;margin-top:8px}
+  button.gray{background:#6b7280}
+  .ok{color:#15803d}.ng{color:#b91c1c}
+  pre{white-space:pre-wrap;word-break:break-all;font-size:.8rem;margin:0}
+</style>
+</head>
+<body>
+<h1>KAMA Camera + GPS Test (หน้าทดสอบ)</h1>
+
+<div class="box">
+  <div>1) กล้อง: <span id="camStatus">ยังไม่ทดสอบ</span></div>
+  <video id="video" autoplay playsinline muted style="display:none"></video>
+  <button id="btnCam">เปิดกล้องหน้า</button>
+  <button id="btnShot" class="gray" style="display:none">ถ่ายรูป</button>
+  <img id="shot" style="display:none;margin-top:8px">
+</div>
+
+<div class="box">
+  <div>2) GPS: <span id="gpsStatus">ยังไม่ทดสอบ</span></div>
+  <button id="btnGps">ขอตำแหน่ง</button>
+</div>
+
+<div class="box">
+  <div>ข้อมูลเครื่อง</div>
+  <pre id="info"></pre>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let stream = null;
+$('info').textContent = [
+  'UA: ' + navigator.userAgent,
+  'secureContext: ' + window.isSecureContext,
+  'origin: ' + location.origin,
+  'inIframe: ' + (window.top !== window)
+].join('\n');
+
+$('btnCam').onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    $('video').srcObject = stream; $('video').style.display = 'block';
+    $('btnShot').style.display = 'block';
+    $('camStatus').innerHTML = '<b class="ok">เปิดกล้องได้</b>';
+  } catch (e) {
+    $('camStatus').innerHTML = '<b class="ng">เปิดไม่ได้: ' + e.name + ' - ' + e.message + '</b>';
+  }
+};
+$('btnShot').onclick = () => {
+  const v = $('video'), c = document.createElement('canvas');
+  const W = Math.min(640, v.videoWidth); c.width = W; c.height = Math.round(v.videoHeight * W / v.videoWidth);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const data = c.toDataURL('image/jpeg', 0.7);
+  $('shot').src = data; $('shot').style.display = 'block';
+  $('camStatus').innerHTML += '<br><span class="ok">ได้รูป ' + Math.round(data.length / 1024) + ' KB</span>';
+};
+$('btnGps').onclick = () => {
+  $('gpsStatus').textContent = 'กำลังขอ...';
+  navigator.geolocation.getCurrentPosition(
+    p => $('gpsStatus').innerHTML = '<b class="ok">ได้ตำแหน่ง</b> ' + p.coords.latitude.toFixed(6) + ', ' + p.coords.longitude.toFixed(6) + ' (±' + Math.round(p.coords.accuracy) + ' ม.)',
+    e => $('gpsStatus').innerHTML = '<b class="ng">ไม่ได้: ' + e.code + ' ' + e.message + '</b>',
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+  );
+};
+</script>
+</body>
+</html>
