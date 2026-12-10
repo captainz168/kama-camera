@@ -49,8 +49,6 @@
     <div id="camHelp" class="msg hide" style="margin-top:8px"></div>
     <div id="gpsHelp" class="msg hide" style="margin-top:8px"></div>
     <button id="btnShot" disabled></button>
-    <button id="btnConfirm" class="hide" disabled></button>
-    <button id="btnRetake" class="sec hide"></button>
     <button id="btnGpsRetry" class="sec hide"></button>
   </div>
 
@@ -69,8 +67,8 @@
       act_clockIn: 'ลงเวลาเข้างาน', act_clockOut: 'ลงเวลาออกงาน',
       cam_wait: 'กล้อง: กำลังเปิด...', cam_ok: 'กล้อง: พร้อม', cam_ng: 'กล้อง: เปิดไม่ได้',
       gps_wait: 'GPS: กำลังหาตำแหน่ง...', gps_ok: 'GPS: พร้อม', gps_ng: 'GPS: ไม่ได้',
-      shot: 'ถ่ายรูป', retake: 'ถ่ายใหม่', confirm: 'ยืนยันและลงเวลา', gps_retry: 'ขอตำแหน่งใหม่',
-      confirm_wait_gps: 'รอตำแหน่ง GPS...',
+      shot: 'ถ่ายรูปและลงเวลา', gps_retry: 'ขอตำแหน่งใหม่',
+      shot_wait_gps: 'รอตำแหน่ง GPS...',
       no_opener: 'หน้านี้ใช้ได้เฉพาะเมื่อเปิดจากปุ่มลงเวลาในแอปลงเวลา\nกรุณากลับไปที่แอปแล้วกดปุ่มลงเวลาใหม่',
       bad_origin: 'ไม่สามารถยืนยันแอปต้นทางได้ กรุณากลับไปที่แอปแล้วลองใหม่',
       expired: 'หมดเวลา กรุณาปิดแท็บนี้ แล้วกดลงเวลาในแอปใหม่',
@@ -86,8 +84,8 @@
       act_clockIn: 'Clock in', act_clockOut: 'Clock out',
       cam_wait: 'Camera: starting...', cam_ok: 'Camera: ready', cam_ng: 'Camera: unavailable',
       gps_wait: 'GPS: locating...', gps_ok: 'GPS: ready', gps_ng: 'GPS: failed',
-      shot: 'Take photo', retake: 'Retake', confirm: 'Confirm and clock', gps_retry: 'Request location again',
-      confirm_wait_gps: 'Waiting for GPS...',
+      shot: 'Take photo and clock', gps_retry: 'Request location again',
+      shot_wait_gps: 'Waiting for GPS...',
       no_opener: 'This page only works when opened from the clock button in the attendance app.\nPlease go back to the app and tap the button again.',
       bad_origin: 'Could not verify the source app. Please go back to the app and try again.',
       expired: 'Timed out. Please close this tab and tap the clock button in the app again.',
@@ -142,8 +140,7 @@
   function start(name) {
     $('title').textContent = t('title');
     $('who').textContent = (name ? t('hello') + name + ' · ' : '') + t('act_' + action);
-    $('btnShot').textContent = t('shot'); $('btnRetake').textContent = t('retake');
-    $('btnConfirm').textContent = t('confirm'); $('btnGpsRetry').textContent = t('gps_retry');
+    $('btnShot').textContent = t('shot'); $('btnGpsRetry').textContent = t('gps_retry');
     show('main', true);
     setBadge('bCam', t('cam_wait')); setBadge('bGps', t('gps_wait'));
     deadline = Date.now() + SESSION_MS;
@@ -163,7 +160,7 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail(); return; }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }).then(function (s) {
       stream = s; $('video').srcObject = s; camReady = true;
-      setBadge('bCam', t('cam_ok'), 'ok'); $('btnShot').disabled = false;
+      setBadge('bCam', t('cam_ok'), 'ok'); updateShot();
     }).catch(camFail);
   }
   function camFail() {
@@ -175,7 +172,7 @@
   // ---- GPS: รอบแรกเร็ว (แคช ≤2 นาที) ถ้าไม่ได้ค่อยลองแม่นยำสูง เหมือนในแอป ----
   function startGps() {
     gps = null; show('gpsHelp', false); show('btnGpsRetry', false);
-    setBadge('bGps', t('gps_wait')); updateConfirm();
+    setBadge('bGps', t('gps_wait')); updateShot();
     if (!navigator.geolocation) { gpsFail({ code: 2 }); return; }
     navigator.geolocation.getCurrentPosition(gpsOk, function (er) {
       if (er && er.code === 1) { gpsFail(er); return; }
@@ -185,42 +182,31 @@
   function gpsOk(p) {
     gps = [p.coords.latitude, p.coords.longitude]; gpsAcc = Math.round(p.coords.accuracy);
     setBadge('bGps', t('gps_ok') + ' ±' + gpsAcc + ' m', 'ok'); show('gpsHelp', false); show('btnGpsRetry', false);
-    updateConfirm();
+    updateShot();
   }
   function gpsFail(er) {
     gps = null; setBadge('bGps', t('gps_ng'), 'ng');
     var k = (er && er.code === 1) ? (isIOS ? 'gps_denied_ios' : 'gps_denied_and') : 'gps_fail';
-    $('gpsHelp').textContent = t(k); show('gpsHelp', true); show('btnGpsRetry', true); updateConfirm();
+    $('gpsHelp').textContent = t(k); show('gpsHelp', true); show('btnGpsRetry', true); updateShot();
   }
   $('btnGpsRetry').onclick = startGps;
 
-  // ---- ถ่ายรูป: ย่อไม่เกิน 640px และกลับด้านเหมือน capturePhoto ในแอป ----
+  // ---- ถ่ายรูป: ย่อไม่เกิน 640px กลับด้านเหมือน capturePhoto ในแอป แล้วส่งกลับแอปทันที (ไม่มีขั้นยืนยัน) ----
+  // ปุ่มเปิดเมื่อมีทั้งกล้องและพิกัด (ส่งพิกัดทุกครั้ง)
+  function updateShot() {
+    var b = $('btnShot');
+    b.disabled = !(camReady && gps) || finished;
+    b.textContent = (camReady && !gps) ? t('shot_wait_gps') : t('shot');
+  }
+
   $('btnShot').onclick = function () {
     var v = $('video');
-    if (!camReady || !v.videoWidth) return;
+    if (!camReady || !gps || finished || !v.videoWidth) return;
     var MAX_W = 640, w = v.videoWidth, h = v.videoHeight;
     if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
     var c = $('shot'); c.width = w; c.height = h;
     var ctx = c.getContext('2d'); ctx.save(); ctx.scale(-1, 1); ctx.drawImage(v, -w, 0, w, h); ctx.restore();
     photo = c.toDataURL('image/jpeg', 0.7);
-    show('shot', true); show('video', false);
-    show('btnShot', false); show('btnConfirm', true); show('btnRetake', true);
-    updateConfirm();
-  };
-  $('btnRetake').onclick = function () {
-    photo = null; show('shot', false); show('video', true);
-    show('btnShot', true); show('btnConfirm', false); show('btnRetake', false);
-  };
-
-  // ปุ่มยืนยันต้องมีทั้งรูปและพิกัด (ส่งพิกัดทุกครั้ง)
-  function updateConfirm() {
-    var b = $('btnConfirm');
-    b.disabled = !(photo && gps);
-    b.textContent = (photo && !gps) ? t('confirm_wait_gps') : t('confirm');
-  }
-
-  $('btnConfirm').onclick = function () {
-    if (!photo || !gps || finished) return;
     finished = true;
     try {
       window.opener.postMessage({ type: 'cam-result', nonce: nonce, action: action, photo: photo, gps: gps, acc: gpsAcc }, appOrigin);
