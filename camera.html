@@ -134,8 +134,16 @@
     start(typeof d.name === 'string' ? d.name.slice(0, 80) : '');
   });
 
-  // แจ้งแอปต้นทางว่าพร้อมรับ init (ไม่ส่งข้อมูลใดๆ)
-  try { window.opener.postMessage({ type: 'cam-ready' }, '*'); } catch (err) { block('no_opener'); }
+  // แจ้งแอปต้นทางว่าพร้อมรับ init ซ้ำทุก 0.6 วินาทีจนกว่าจะได้ init (แอป kiosk อาจยังตรวจรหัสอยู่) สูงสุด 90 วินาที
+  $('who').textContent = 'กำลังเตรียมกล้อง... / Preparing camera...';
+  var readyTries = 0;
+  function sendReady() {
+    if (appOrigin) return;
+    if (++readyTries > 150 || !window.opener || window.opener.closed) { $('title').textContent = t('title'); block('expired'); return; }
+    try { window.opener.postMessage({ type: 'cam-ready' }, '*'); } catch (err) {}
+    setTimeout(sendReady, 600);
+  }
+  sendReady();
 
   function start(name) {
     $('title').textContent = t('title');
