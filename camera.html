@@ -72,6 +72,7 @@
       no_opener: 'หน้านี้ใช้ได้เฉพาะเมื่อเปิดจากปุ่มลงเวลาในแอปลงเวลา\nกรุณากลับไปที่แอปแล้วกดปุ่มลงเวลาใหม่',
       bad_origin: 'ไม่สามารถยืนยันแอปต้นทางได้ กรุณากลับไปที่แอปแล้วลองใหม่',
       expired: 'หมดเวลา กรุณาปิดแท็บนี้ แล้วกดลงเวลาในแอปใหม่',
+      cam_tap: 'แตะที่จอดำเพื่อแสดงภาพกล้อง\nถ้ายังดำ ให้กดปุ่มโหลดหน้าใหม่ (ลูกศรวน) บนแถบที่อยู่เว็บ',
       cam_err: 'เปิดกล้องไม่ได้\nกรุณาอนุญาตการใช้กล้องให้เว็บไซต์นี้ แล้วโหลดหน้าใหม่',
       gps_denied_ios: 'ยังไม่ได้อนุญาตตำแหน่ง\niPhone: ตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่ง > เปิด และ เว็บไซต์ Safari > ขณะใช้งานแอป\nใน Safari กด aA > การตั้งค่าเว็บไซต์ > ตำแหน่ง > อนุญาต แล้วกดขอตำแหน่งใหม่',
       gps_denied_and: 'ยังไม่ได้อนุญาตตำแหน่ง\nกดไอคอนแม่กุญแจข้างช่องที่อยู่เว็บ > สิทธิ์ > ตำแหน่ง > อนุญาต แล้วกดขอตำแหน่งใหม่\nและเปิด Location ของเครื่องด้วย',
@@ -89,6 +90,7 @@
       no_opener: 'This page only works when opened from the clock button in the attendance app.\nPlease go back to the app and tap the button again.',
       bad_origin: 'Could not verify the source app. Please go back to the app and try again.',
       expired: 'Timed out. Please close this tab and tap the clock button in the app again.',
+      cam_tap: 'Tap the black area to show the camera.\nIf it stays black, tap reload in the address bar.',
       cam_err: 'Cannot open the camera.\nPlease allow camera access for this site, then reload.',
       gps_denied_ios: 'Location is not allowed.\niPhone: Settings > Privacy & Security > Location Services > On, and Safari Websites > While Using.\nIn Safari tap aA > Website Settings > Location > Allow, then request location again.',
       gps_denied_and: 'Location is not allowed.\nTap the lock icon next to the address > Permissions > Location > Allow, then request again.\nAlso turn on Location on the device.',
@@ -115,6 +117,7 @@
   function stopAll() {
     if (stream) { stream.getTracks().forEach(function (tr) { tr.stop(); }); stream = null; }
     if (tick) { clearInterval(tick); tick = null; }
+    if (camWatch) { clearInterval(camWatch); camWatch = null; }
   }
 
   // ---- เริ่มต้น: ต้องมีแอปต้นทาง (opener) ----
@@ -164,13 +167,57 @@
   }
 
   // ---- กล้อง ----
+  // iPhone: ได้สิทธิ์กล้องแล้วแต่ภาพยังดำได้ ถ้า video ไม่ได้ play จริง จึงต้องสั่ง play() และรอจนมีขนาดภาพ
+  var camWatch = null;
   function startCamera() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { camFail(); return; }
+    camReady = false; updateShot(); setBadge('bCam', t('cam_wait'));
+    if (stream) { stream.getTracks().forEach(function (tr) { tr.stop(); }); stream = null; }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false }).then(function (s) {
-      stream = s; $('video').srcObject = s; camReady = true;
-      setBadge('bCam', t('cam_ok'), 'ok'); updateShot();
+      stream = s;
+      var v = $('video');
+      v.setAttribute('playsinline', ''); v.setAttribute('autoplay', ''); v.muted = true;
+      v.srcObject = s;
+      playVideo();
+      watchVideo();
     }).catch(camFail);
   }
+  function playVideo() {
+    var v = $('video');
+    try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+  }
+  function markCamReady() {
+    var v = $('video');
+    if (!v.videoWidth || finished) return;
+    camReady = true; show('camHelp', false);
+    setBadge('bCam', t('cam_ok'), 'ok'); updateShot();
+  }
+  // เฝ้าดู 4 วินาที: ยังไม่มีภาพ -> ลอง play ซ้ำ แล้วบอกให้แตะจอ (การแตะคือ user gesture ที่ iOS ต้องการ)
+  function watchVideo() {
+    if (camWatch) clearInterval(camWatch);
+    var n = 0;
+    camWatch = setInterval(function () {
+      n++;
+      if ($('video').videoWidth) { clearInterval(camWatch); camWatch = null; markCamReady(); return; }
+      playVideo();
+      if (n === 8) { $('camHelp').textContent = t('cam_tap'); show('camHelp', true); }
+      if (n > 60) { clearInterval(camWatch); camWatch = null; }
+    }, 500);
+  }
+  $('video').addEventListener('loadedmetadata', function () { playVideo(); markCamReady(); });
+  $('video').addEventListener('playing', markCamReady);
+  // แตะจอดำ = เริ่มภาพใหม่ ถ้า track ตายแล้วให้ขอกล้องใหม่
+  document.querySelector('.stage').addEventListener('click', function () {
+    if (finished || !appOrigin) return;
+    var live = stream && stream.getVideoTracks().some(function (tr) { return tr.readyState === 'live'; });
+    if (live) { playVideo(); watchVideo(); } else { startCamera(); }
+  });
+  // iPhone ปิดกล้องเมื่อสลับแท็บ/แอป -> กลับมาแล้วเปิดใหม่ให้อัตโนมัติ
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || finished || !appOrigin) return;
+    var live = stream && stream.getVideoTracks().some(function (tr) { return tr.readyState === 'live'; });
+    if (!live) startCamera(); else { playVideo(); if (!$('video').videoWidth) watchVideo(); }
+  });
   function camFail() {
     setBadge('bCam', t('cam_ng'), 'ng');
     $('btnShot').disabled = true;
@@ -209,7 +256,8 @@
 
   $('btnShot').onclick = function () {
     var v = $('video');
-    if (!camReady || !gps || finished || !v.videoWidth) return;
+    if (!camReady || !gps || finished) return;
+    if (!v.videoWidth) { camReady = false; updateShot(); playVideo(); watchVideo(); $('camHelp').textContent = t('cam_tap'); show('camHelp', true); return; }
     var MAX_W = 640, w = v.videoWidth, h = v.videoHeight;
     if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
     var c = $('shot'); c.width = w; c.height = h;
