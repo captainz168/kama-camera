@@ -24,6 +24,8 @@
   button:disabled{opacity:.45}
   .msg{padding:12px;border-radius:12px;font-size:.92rem;line-height:1.55;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;white-space:pre-line}
   .msg.ok{background:#f0fdf4;color:#166534;border-color:#bbf7d0}
+  .msg.err{background:#fef2f2;color:#991b1b;border-color:#fecaca}
+  #done{font-size:1.05rem}
   .hide{display:none!important}
 </style>
 </head>
@@ -52,7 +54,9 @@
     <button id="btnGpsRetry" class="sec hide"></button>
   </div>
 
+  <div id="saving" class="msg hide"></div>
   <div id="done" class="msg ok hide"></div>
+  <button id="btnResend" class="hide"></button>
 </div>
 
 <script>
@@ -78,6 +82,10 @@
       gps_denied_and: 'ยังไม่ได้อนุญาตตำแหน่ง\nกดไอคอนแม่กุญแจข้างช่องที่อยู่เว็บ > สิทธิ์ > ตำแหน่ง > อนุญาต แล้วกดขอตำแหน่งใหม่\nและเปิด Location ของเครื่องด้วย',
       gps_fail: 'หาตำแหน่งไม่ได้\nเปิด Location ของเครื่อง และเปิด Wi-Fi ไว้ แล้วกดขอตำแหน่งใหม่',
       sent: 'ส่งข้อมูลกลับแอปแล้ว\nกรุณาปิดแท็บนี้ หรือกลับไปที่แอปลงเวลา',
+      saving: 'กำลังบันทึกเวลา... กรุณารอสักครู่ อย่าปิดหน้านี้',
+      close_tab: 'ปิดแท็บนี้ได้เลย',
+      net_err: 'บันทึกไม่สำเร็จ (อินเทอร์เน็ตมีปัญหา)\nตรวจสัญญาณแล้วกดส่งอีกครั้ง',
+      resend: 'ส่งอีกครั้ง',
       secs: ' วินาที'
     },
     en: {
@@ -96,6 +104,10 @@
       gps_denied_and: 'Location is not allowed.\nTap the lock icon next to the address > Permissions > Location > Allow, then request again.\nAlso turn on Location on the device.',
       gps_fail: 'Could not get your location.\nTurn on Location and Wi-Fi, then request again.',
       sent: 'Sent back to the app.\nPlease close this tab or return to the attendance app.',
+      saving: 'Saving... please wait, do not close this page.',
+      close_tab: 'You can close this tab now.',
+      net_err: 'Could not save (network problem).\nCheck your connection and tap Send again.',
+      resend: 'Send again',
       secs: ' s'
     }
   };
@@ -106,6 +118,8 @@
   var APP_ORIGIN_RE = /^https:\/\/[a-z0-9-]+\.googleusercontent\.com$/;
   var SESSION_MS = 120000;           // 2 นาที
   var appOrigin = null, nonce = null, action = null;
+  var token = null, execUrl = null;
+  var EXEC_RE = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
   var photo = null, gps = null, gpsAcc = null, camReady = false, stream = null;
   var deadline = 0, tick = null, finished = false;
   var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
@@ -133,6 +147,9 @@
     if (e.source !== window.opener || !APP_ORIGIN_RE.test(e.origin)) { block('bad_origin'); return; }
     if (typeof d.nonce !== 'string' || d.nonce.length < 8) { block('bad_origin'); return; }
     appOrigin = e.origin; nonce = d.nonce; action = (d.action === 'clockOut') ? 'clockOut' : 'clockIn';
+    // [เฟส 3] ถ้าแอปส่ง token + URL มา หน้านี้จะบันทึกเวลาเองโดยตรง (ไม่ต้องพึ่งแท็บแอป)
+    token = (typeof d.token === 'string' && d.token.length >= 8 && d.token.length <= 200) ? d.token : null;
+    execUrl = (typeof d.execUrl === 'string' && EXEC_RE.test(d.execUrl)) ? d.execUrl : null;
     lang = (d.lang === 'en') ? 'en' : 'th';
     start(typeof d.name === 'string' ? d.name.slice(0, 80) : '');
   });
@@ -264,12 +281,52 @@
     var ctx = c.getContext('2d'); ctx.save(); ctx.scale(-1, 1); ctx.drawImage(v, -w, 0, w, h); ctx.restore();
     photo = c.toDataURL('image/jpeg', 0.7);
     finished = true;
+    stopAll(); show('main', false);
+    if (token && execUrl) saveDirect();
+    else if (!sendToApp()) { show('done', true); $('done').className = 'msg err'; $('done').textContent = t('no_opener'); }
+  };
+
+  function openerAlive() { try { return !!(window.opener && !window.opener.closed); } catch (e) { return false; } }
+
+  // ทางเดิม: ส่งรูปให้แอปบันทึก (ใช้เมื่อแอปยังเป็นเวอร์ชันเก่า หรือส่งเองไม่สำเร็จ)
+  function sendToApp() {
     try {
       window.opener.postMessage({ type: 'cam-result', nonce: nonce, action: action, photo: photo, gps: gps, acc: gpsAcc }, appOrigin);
-    } catch (err) { finished = false; block('no_opener'); return; }
-    stopAll(); show('main', false); show('done', true); $('done').textContent = t('sent');
-    setTimeout(function () { try { window.close(); } catch (e) {} }, 400);   // ถ้าเบราว์เซอร์ปิดเองไม่ได้ ข้อความด้านบนจะค้างให้ผู้ใช้ปิด
-  };
+    } catch (err) { return false; }
+    show('saving', false); show('done', true); $('done').className = 'msg ok'; $('done').textContent = t('sent');
+    return true;
+  }
+
+  // [เฟส 3] บันทึกเวลาเองผ่าน doPost แล้วแสดงผลจากเซิร์ฟเวอร์ (ไม่ปิดแท็บเอง เพื่อไม่ให้เบราว์เซอร์เด้งไปหน้าอื่น)
+  function saveDirect() {
+    show('btnResend', false); show('done', false);
+    show('saving', true); $('saving').textContent = t('saving');
+    var body = JSON.stringify({ type: 'cam-clock', token: token, action: action, photo: photo, gps: gps, acc: gpsAcc });
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 45000);
+    fetch(execUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body,
+                     redirect: 'follow', signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        clearTimeout(to);
+        showResult(res && res.status === 'SUCCESS', String((res && res.message) || ''));
+        try { window.opener.postMessage({ type: 'cam-done', nonce: nonce, response: { status: res.status, message: res.message } }, appOrigin); } catch (e) {}
+      })
+      .catch(function () {
+        clearTimeout(to);
+        // ส่งเองไม่ได้: ถ้าแท็บแอปยังอยู่ ให้แอปบันทึกแทน ไม่งั้นให้กดส่งใหม่ (เซิร์ฟเวอร์กันลงซ้ำอยู่แล้ว)
+        if (openerAlive() && sendToApp()) return;
+        show('saving', false); show('done', true); $('done').className = 'msg err'; $('done').textContent = t('net_err');
+        $('btnResend').textContent = t('resend'); show('btnResend', true);
+      });
+  }
+  $('btnResend').onclick = saveDirect;
+
+  function showResult(ok, msg) {
+    show('saving', false); show('done', true);
+    $('done').className = 'msg ' + (ok ? 'ok' : 'err');
+    $('done').textContent = msg + '\n\n' + t('close_tab');
+  }
 })();
 </script>
 </body>
