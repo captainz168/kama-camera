@@ -57,7 +57,8 @@
   <div id="saving" class="msg hide"></div>
   <div id="done" class="msg ok hide"></div>
   <button id="btnResend" class="hide"></button>
-  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v3 (2026-12-14)</div>
+  <button id="btnBack" class="sec hide"></button>
+  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v4 (2026-12-14)</div>
 </div>
 
 <script>
@@ -85,6 +86,7 @@
       sent: 'ส่งข้อมูลกลับแอปแล้ว\nกรุณาปิดแท็บนี้ หรือกลับไปที่แอปลงเวลา',
       saving: 'กำลังบันทึกเวลา... กรุณารอสักครู่ อย่าปิดหน้านี้',
       close_tab: 'ปิดแท็บนี้ได้เลย',
+      back_in: 'กลับไปหน้าลงเวลาใน ', back_now: 'กลับไปหน้าลงเวลา',
       net_err: 'บันทึกไม่สำเร็จ (อินเทอร์เน็ตมีปัญหา)\nตรวจสัญญาณแล้วกดส่งอีกครั้ง',
       resend: 'ส่งอีกครั้ง',
       secs: ' วินาที'
@@ -107,6 +109,7 @@
       sent: 'Sent back to the app.\nPlease close this tab or return to the attendance app.',
       saving: 'Saving... please wait, do not close this page.',
       close_tab: 'You can close this tab now.',
+      back_in: 'Returning to the app in ', back_now: 'Back to the app',
       net_err: 'Could not save (network problem).\nCheck your connection and tap Send again.',
       resend: 'Send again',
       secs: ' s'
@@ -295,6 +298,7 @@
       window.opener.postMessage({ type: 'cam-result', nonce: nonce, action: action, photo: photo, gps: gps, acc: gpsAcc }, appOrigin);
     } catch (err) { return false; }
     show('saving', false); show('done', true); $('done').className = 'msg ok'; $('done').textContent = t('sent');
+    setTimeout(goBack, 800);
     return true;
   }
 
@@ -323,11 +327,32 @@
   }
   $('btnResend').onclick = saveDirect;
 
+  // แสดงผลค้างไว้ 3 วินาที แล้วปิดแท็บกล้องเพื่อกลับไปหน้าลงเวลา (กดปุ่มเพื่อกลับทันทีได้)
+  var BACK_SEC = 3, backTimer = null;
   function showResult(ok, msg) {
     show('saving', false); show('done', true);
     $('done').className = 'msg ' + (ok ? 'ok' : 'err');
-    $('done').textContent = msg + '\n\n' + t('close_tab');
+    $('done').textContent = msg;
+    $('btnBack').textContent = t('back_now'); show('btnBack', true);
+    var left = BACK_SEC;
+    var tickBack = function () {
+      if (left <= 0) { clearInterval(backTimer); goBack(); return; }
+      $('btnBack').textContent = t('back_in') + left + t('secs');
+      left--;
+    };
+    tickBack(); backTimer = setInterval(tickBack, 1000);
   }
+  function goBack() {
+    if (backTimer) { clearInterval(backTimer); backTimer = null; }
+    try { if (window.opener && !window.opener.closed) window.opener.focus(); } catch (e) {}
+    try { window.close(); } catch (e) {}
+    // ปิดไม่ได้ (เบราว์เซอร์ไม่ยอม) -> บอกให้ปิดเอง
+    setTimeout(function () {
+      $('btnBack').textContent = t('back_now');
+      $('done').textContent = $('done').textContent.split('\n\n')[0] + '\n\n' + t('close_tab');
+    }, 500);
+  }
+  $('btnBack').onclick = goBack;
 })();
 </script>
 </body>
