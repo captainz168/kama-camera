@@ -42,6 +42,7 @@
     <div class="stage">
       <video id="video" autoplay playsinline muted></video>
       <canvas id="shot" class="hide"></canvas>
+      <img id="pick" class="hide" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">
     </div>
     <div class="badges">
       <span class="badge" id="bCam"></span>
@@ -52,6 +53,8 @@
     <div id="gpsHelp" class="msg hide" style="margin-top:8px"></div>
     <button id="btnShot" disabled></button>
     <button id="btnGpsRetry" class="sec hide"></button>
+    <input type="file" id="fileIn" accept="image/*" capture="user" style="display:none">
+    <button id="btnMode" class="sec" style="font-size:.85rem;padding:10px"></button>
   </div>
 
   <div id="diag" class="msg err hide" style="font-size:.8rem"></div>
@@ -59,7 +62,7 @@
   <div id="done" class="msg ok hide"></div>
   <button id="btnResend" class="hide"></button>
   <button id="btnBack" class="sec hide"></button>
-  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v6 github (2026-12-14)</div>
+  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v7 github (2026-12-14)</div>
 </div>
 
 <script>
@@ -113,6 +116,10 @@
       sent: 'ส่งข้อมูลกลับแอปแล้ว\nกรุณาปิดแท็บนี้ หรือกลับไปที่แอปลงเวลา',
       saving: 'กำลังบันทึกเวลา... กรุณารอสักครู่ อย่าปิดหน้านี้',
       close_tab: 'ปิดแท็บนี้ได้เลย',
+      cam_file: 'กล้อง: ใช้กล้องของเครื่อง', shot_file: 'เปิดกล้องถ่ายรูปและลงเวลา',
+      use_file: 'กล้องมีปัญหา? ใช้กล้องของเครื่องแทน', use_live: 'กลับไปใช้กล้องแบบเดิม',
+      crash_switched: 'กล้องหยุดทำงานระหว่างถ่ายรูป\nเครื่องนี้จะเปลี่ยนไปใช้กล้องของเครื่องแทนโดยอัตโนมัติ\nกรุณาปิดหน้านี้ กลับไปที่แอป แล้วกดลงเวลาอีกครั้ง',
+      old_photo: 'รูปนี้ไม่ได้เพิ่งถ่าย กรุณาถ่ายรูปใหม่', read_err: 'อ่านรูปไม่สำเร็จ กรุณาถ่ายใหม่',
       sent_app: 'ส่งรูปให้แอปบันทึกแล้ว\nกดปุ่มด้านล่างเพื่อกลับไปดูผลการลงเวลาในแอป',
       back_in: 'กลับไปหน้าลงเวลาใน ', back_now: 'กลับไปหน้าลงเวลา',
       net_err: 'บันทึกไม่สำเร็จ (อินเทอร์เน็ตมีปัญหา)\nตรวจสัญญาณแล้วกดส่งอีกครั้ง',
@@ -137,6 +144,10 @@
       sent: 'Sent back to the app.\nPlease close this tab or return to the attendance app.',
       saving: 'Saving... please wait, do not close this page.',
       close_tab: 'You can close this tab now.',
+      cam_file: 'Camera: device camera', shot_file: 'Open camera and clock',
+      use_file: 'Camera problem? Use the device camera', use_live: 'Use the live camera again',
+      crash_switched: 'The camera stopped while taking the photo.\nThis phone will use the device camera from now on.\nPlease close this page, go back to the app and tap the clock button again.',
+      old_photo: 'This photo was not just taken. Please take a new one.', read_err: 'Could not read the photo. Please try again.',
       sent_app: 'Photo sent to the app for saving.\nTap below to go back and check the result in the app.',
       back_in: 'Returning to the app in ', back_now: 'Back to the app',
       net_err: 'Could not save (network problem).\nCheck your connection and tap Send again.',
@@ -167,10 +178,22 @@
     if (camWatch) { clearInterval(camWatch); camWatch = null; }
   }
 
+  // ---- [v7] จำโหมดกล้องของเครื่องนี้ + ตรวจว่าครั้งก่อนหน้าล่มตอนจับภาพ ----
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, String(v)); } catch (e) {} }
+  function lsDel(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  var fileMode = lsGet('kama_cam_mode') === 'file';
+  var crashedBefore = false;
+  var capAt = Number(lsGet('kama_cam_cap') || 0);
+  if (capAt && Date.now() - capAt < 10 * 60 * 1000) {      // เริ่มจับภาพแล้วไม่จบ = หน้าล่ม
+    crashedBefore = true; fileMode = true; lsSet('kama_cam_mode', 'file');
+  }
+  lsDel('kama_cam_cap');
+
   // ---- เริ่มต้น: ต้องมีแอปต้นทาง (opener) ----
   if (!window.opener || window.opener === window) {
     $('title').textContent = t('title');
-    block('no_opener');
+    block(crashedBefore ? 'crash_switched' : 'no_opener');
     return;
   }
 
@@ -208,7 +231,7 @@
     setBadge('bCam', t('cam_wait')); setBadge('bGps', t('gps_wait'));
     deadline = Date.now() + SESSION_MS;
     tick = setInterval(onTick, 500);
-    startCamera();
+    if (fileMode) setupFileMode(); else { startCamera(); $('btnMode').textContent = t('use_file'); }
     startGps();
   }
 
@@ -260,7 +283,7 @@
   $('video').addEventListener('playing', markCamReady);
   // แตะจอดำ = เริ่มภาพใหม่ ถ้า track ตายแล้วให้ขอกล้องใหม่
   document.querySelector('.stage').addEventListener('click', function () {
-    if (finished || !appOrigin) return;
+    if (finished || !appOrigin || fileMode) return;
     var live = stream && stream.getVideoTracks().some(function (tr) { return tr.readyState === 'live'; });
     if (live) { playVideo(); watchVideo(); } else { startCamera(); }
   });
@@ -268,7 +291,7 @@
   window.addEventListener('pagehide', function () { if (!finished) trace('หน้ากล้องถูกปิด/ซ่อนก่อนถ่าย'); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden && IS_IOS_UA) trace('หน้ากล้องไปอยู่เบื้องหลัง finished=' + finished);
-    if (document.hidden || finished || !appOrigin) return;
+    if (document.hidden || finished || !appOrigin || fileMode) return;
     var live = stream && stream.getVideoTracks().some(function (tr) { return tr.readyState === 'live'; });
     if (!live) startCamera(); else { playVideo(); if (!$('video').videoWidth) watchVideo(); }
   });
@@ -305,10 +328,57 @@
   function updateShot() {
     var b = $('btnShot');
     b.disabled = !(camReady && gps) || finished;
-    b.textContent = (camReady && !gps) ? t('shot_wait_gps') : t('shot');
+    b.textContent = (camReady && !gps) ? t('shot_wait_gps') : (fileMode ? t('shot_file') : t('shot'));
   }
 
+  // ---- [v7] โหมดกล้องของเครื่อง: ไม่ใช้ภาพสดจาก getUserMedia (เลี่ยงเครื่องที่ล่มตอนวาดภาพจากวิดีโอ) ----
+  function setupFileMode() {
+    fileMode = true;
+    if (stream) { stream.getTracks().forEach(function (tr) { tr.stop(); }); stream = null; }
+    if (camWatch) { clearInterval(camWatch); camWatch = null; }
+    show('video', false); show('camHelp', false);
+    camReady = true; setBadge('bCam', t('cam_file'), 'ok');
+    $('btnMode').textContent = t('use_live');
+    trace('ใช้โหมดกล้องของเครื่อง' + (crashedBefore ? ' (ตรวจพบล่มครั้งก่อน)' : ''));
+    updateShot();
+  }
+  $('btnMode').onclick = function () {
+    if (finished) return;
+    if (fileMode) { lsDel('kama_cam_mode'); fileMode = false; show('video', true); show('pick', false); $('btnMode').textContent = t('use_file'); trace('ผู้ใช้กลับไปใช้กล้องแบบเดิม'); startCamera(); }
+    else { lsSet('kama_cam_mode', 'file'); trace('ผู้ใช้เลือกโหมดกล้องของเครื่อง'); setupFileMode(); }
+  };
+  function loadImg(file) {
+    return new Promise(function (ok, ng) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { ok({ img: img, url: url }); };
+      img.onerror = function () { URL.revokeObjectURL(url); ng(new Error('image load error')); };
+      img.src = url;
+    });
+  }
+  $('fileIn').onchange = function () {
+    var f = this.files && this.files[0];
+    if (!f || finished) return;
+    if (f.lastModified && Date.now() - f.lastModified > 15 * 60 * 1000) { alert(t('old_photo')); return; }   // กันเลือกรูปเก่าจากอัลบั้ม
+    finished = true; updateShot();
+    loadImg(f).then(function (r) {
+      var MAX_W = 640, w = r.img.naturalWidth, h = r.img.naturalHeight;
+      if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
+      var c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(r.img, 0, 0, w, h);
+      photo = c.toDataURL('image/jpeg', 0.7);
+      c.width = 1; c.height = 1; URL.revokeObjectURL(r.url);
+      trace('ได้รูปจากกล้องเครื่อง ' + Math.round(photo.length / 1024) + ' KB');
+      stopAll(); show('main', false);
+      if (token && execUrl) saveDirect();
+      else if (!sendToApp()) { show('done', true); $('done').className = 'msg err'; $('done').textContent = t('no_opener'); }
+    }).catch(function (err) {
+      diag('file: ' + (err && err.message || err));
+      alert(t('read_err')); finished = false; updateShot();
+    });
+  };
+
   $('btnShot').onclick = function () {
+    if (fileMode) { if (!gps || finished) return; $('fileIn').value = ''; $('fileIn').click(); return; }
     try { doShot(); }
     catch (err) {
       diag('shot: ' + (err && err.message || err));
@@ -327,6 +397,7 @@
     setTimeout(function () {
       try { capture(); }
       catch (err) {
+        lsDel('kama_cam_cap');
         diag('capture: ' + (err && err.message || err));
         finished = false; playVideo(); updateShot();
       }
@@ -337,11 +408,13 @@
     var v = $('video');
     var MAX_W = 640, w = v.videoWidth, h = v.videoHeight;
     if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
+    lsSet('kama_cam_cap', Date.now());                   // ถ้าหน้าล่มตรงนี้ ครั้งหน้าจะรู้และเปลี่ยนเป็นโหมดกล้องของเครื่อง
     try { v.pause(); } catch (e) {}
     var c = document.createElement('canvas'); c.width = w; c.height = h;
     c.getContext('2d').drawImage(v, 0, 0, w, h);
     photo = c.toDataURL('image/jpeg', 0.7);
     c.width = 1; c.height = 1;                            // คืนหน่วยความจำ canvas
+    lsDel('kama_cam_cap');
     trace('ได้รูป ' + Math.round(photo.length / 1024) + ' KB');
     stopAll(); show('main', false);
     if (token && execUrl) saveDirect();
