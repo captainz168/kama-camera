@@ -62,7 +62,7 @@
   <div id="done" class="msg ok hide"></div>
   <button id="btnResend" class="hide"></button>
   <button id="btnBack" class="sec hide"></button>
-  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v7 github (2026-12-14)</div>
+  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v7.1 github (2026-12-14)</div>
 </div>
 
 <script>
@@ -357,6 +357,7 @@
   }
   $('fileIn').onchange = function () {
     var f = this.files && this.files[0];
+    trace('เลือกรูปแล้ว ' + (f ? Math.round(f.size / 1024) + ' KB ' + (f.type || '') : 'ไม่มีไฟล์'));
     if (!f || finished) return;
     if (f.lastModified && Date.now() - f.lastModified > 15 * 60 * 1000) { alert(t('old_photo')); return; }   // กันเลือกรูปเก่าจากอัลบั้ม
     finished = true; updateShot();
@@ -378,7 +379,7 @@
   };
 
   $('btnShot').onclick = function () {
-    if (fileMode) { if (!gps || finished) return; $('fileIn').value = ''; $('fileIn').click(); return; }
+    if (fileMode) { if (!gps || finished) return; trace('เปิดกล้องของเครื่อง'); $('fileIn').value = ''; $('fileIn').click(); return; }
     try { doShot(); }
     catch (err) {
       diag('shot: ' + (err && err.message || err));
@@ -392,6 +393,7 @@
     if (!camReady || !gps || finished) return;
     if (!v.videoWidth) { camReady = false; updateShot(); playVideo(); watchVideo(); $('camHelp').textContent = t('cam_tap'); show('camHelp', true); return; }
     finished = true; $('btnShot').disabled = true;        // กันกดซ้ำระหว่างจับภาพ
+    lsSet('kama_cam_cap', Date.now());
     trace('เริ่มจับภาพ ' + v.videoWidth + 'x' + v.videoHeight);
     // [5.5] เว้นจังหวะให้ log ถูกส่งออกไปก่อน แล้วค่อยจับภาพ (ถ้าเครื่องค้าง/ล่มตอนจับภาพ จะรู้ว่าล่มที่ขั้นนี้)
     setTimeout(function () {
@@ -408,7 +410,6 @@
     var v = $('video');
     var MAX_W = 640, w = v.videoWidth, h = v.videoHeight;
     if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
-    lsSet('kama_cam_cap', Date.now());                   // ถ้าหน้าล่มตรงนี้ ครั้งหน้าจะรู้และเปลี่ยนเป็นโหมดกล้องของเครื่อง
     try { v.pause(); } catch (e) {}
     var c = document.createElement('canvas'); c.width = w; c.height = h;
     c.getContext('2d').drawImage(v, 0, 0, w, h);
