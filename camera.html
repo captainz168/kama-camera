@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="robots" content="noindex">
 <title>KAMA Camera</title>
+<meta name="robots" content="noindex">
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,"Sarabun",sans-serif;background:#f1f5f9;color:#0f172a;min-height:100vh;display:flex;justify-content:center}
@@ -54,16 +54,43 @@
     <button id="btnGpsRetry" class="sec hide"></button>
   </div>
 
+  <div id="diag" class="msg err hide" style="font-size:.8rem"></div>
   <div id="saving" class="msg hide"></div>
   <div id="done" class="msg ok hide"></div>
   <button id="btnResend" class="hide"></button>
   <button id="btnBack" class="sec hide"></button>
-  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v4 (2026-12-14)</div>
+  <div style="text-align:center;font-size:.75rem;color:#94a3b8">camera v6 github (2026-12-14)</div>
 </div>
 
 <script>
 (function () {
   'use strict';
+  // [5.2] ดักข้อผิดพลาด: แสดงบนจอและส่งให้แอปบันทึก log (หาสาเหตุเครื่องที่ค้าง)
+  // [5.4] ส่ง log ตรงเข้า doPost (sendBeacon ยังส่งได้แม้หน้านี้ถูกปิด) ใช้เมื่อมีข้อผิดพลาด และติดตามขั้นตอนบน iPhone ชั่วคราว
+  var CAM_TRACE_IOS = true;   // ปิดการติดตามขั้นตอนบน iPhone ได้ด้วย false (log ข้อผิดพลาดยังส่งเหมือนเดิม)
+  function serverLog(text) {
+    try {
+      var I = window.__CAM_INIT__ || {};
+      if (!I.token || !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(I.execUrl || '')) return;
+      var body = JSON.stringify({ type: 'cam-log', token: I.token, text: '[' + (I.action || '') + '] ' + text, ua: navigator.userAgent });
+      var sent = false;
+      if (navigator.sendBeacon) { try { sent = navigator.sendBeacon(I.execUrl, new Blob([body], { type: 'text/plain;charset=utf-8' })); } catch (e) {} }
+      if (!sent && window.fetch) fetch(I.execUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body, keepalive: true }).catch(function () {});
+    } catch (e) {}
+  }
+  var IS_IOS_UA = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  function trace(text) { if (CAM_TRACE_IOS && IS_IOS_UA) serverLog('trace: ' + text); }
+  function diag(msg) {
+    serverLog('ERR: ' + msg);
+    try {
+      var el = document.getElementById('diag');
+      if (el) { el.textContent += (el.textContent ? '\n' : '') + 'ERR: ' + msg; el.classList.remove('hide'); }
+      var n = (window.__CAM_INIT__ && window.__CAM_INIT__.nonce) || '';
+      if (window.opener && appOrigin) window.opener.postMessage({ type: 'cam-log', nonce: n, text: String(msg).slice(0, 300) + ' | ' + navigator.userAgent.slice(0, 120) }, appOrigin);
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) { diag((e.message || 'error') + ' @' + (e.lineno || '?')); });
+  window.addEventListener('unhandledrejection', function (e) { diag('promise: ' + (e.reason && e.reason.message || e.reason)); });
   var $ = function (id) { return document.getElementById(id); };
 
   // ---- ข้อความ 2 ภาษา ----
@@ -78,14 +105,15 @@
       no_opener: 'หน้านี้ใช้ได้เฉพาะเมื่อเปิดจากปุ่มลงเวลาในแอปลงเวลา\nกรุณากลับไปที่แอปแล้วกดปุ่มลงเวลาใหม่',
       bad_origin: 'ไม่สามารถยืนยันแอปต้นทางได้ กรุณากลับไปที่แอปแล้วลองใหม่',
       expired: 'หมดเวลา กรุณาปิดแท็บนี้ แล้วกดลงเวลาในแอปใหม่',
-      cam_tap: 'แตะที่จอดำเพื่อแสดงภาพกล้อง\nถ้ายังดำ ให้กดปุ่มโหลดหน้าใหม่ (ลูกศรวน) บนแถบที่อยู่เว็บ',
-      cam_err: 'เปิดกล้องไม่ได้\nกรุณาอนุญาตการใช้กล้องให้เว็บไซต์นี้ แล้วโหลดหน้าใหม่',
+      cam_tap: 'แตะที่จอดำเพื่อแสดงภาพกล้อง\nถ้ายังดำ ให้ปิดหน้านี้แล้วกดลงเวลาใหม่',
+      cam_err: 'เปิดกล้องไม่ได้\nกรุณาอนุญาตการใช้กล้องให้เว็บไซต์นี้ แล้วกดลงเวลาใหม่',
       gps_denied_ios: 'ยังไม่ได้อนุญาตตำแหน่ง\niPhone: ตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่ง > เปิด และ เว็บไซต์ Safari > ขณะใช้งานแอป\nใน Safari กด aA > การตั้งค่าเว็บไซต์ > ตำแหน่ง > อนุญาต แล้วกดขอตำแหน่งใหม่',
       gps_denied_and: 'ยังไม่ได้อนุญาตตำแหน่ง\nกดไอคอนแม่กุญแจข้างช่องที่อยู่เว็บ > สิทธิ์ > ตำแหน่ง > อนุญาต แล้วกดขอตำแหน่งใหม่\nและเปิด Location ของเครื่องด้วย',
       gps_fail: 'หาตำแหน่งไม่ได้\nเปิด Location ของเครื่อง และเปิด Wi-Fi ไว้ แล้วกดขอตำแหน่งใหม่',
       sent: 'ส่งข้อมูลกลับแอปแล้ว\nกรุณาปิดแท็บนี้ หรือกลับไปที่แอปลงเวลา',
       saving: 'กำลังบันทึกเวลา... กรุณารอสักครู่ อย่าปิดหน้านี้',
       close_tab: 'ปิดแท็บนี้ได้เลย',
+      sent_app: 'ส่งรูปให้แอปบันทึกแล้ว\nกดปุ่มด้านล่างเพื่อกลับไปดูผลการลงเวลาในแอป',
       back_in: 'กลับไปหน้าลงเวลาใน ', back_now: 'กลับไปหน้าลงเวลา',
       net_err: 'บันทึกไม่สำเร็จ (อินเทอร์เน็ตมีปัญหา)\nตรวจสัญญาณแล้วกดส่งอีกครั้ง',
       resend: 'ส่งอีกครั้ง',
@@ -101,14 +129,15 @@
       no_opener: 'This page only works when opened from the clock button in the attendance app.\nPlease go back to the app and tap the button again.',
       bad_origin: 'Could not verify the source app. Please go back to the app and try again.',
       expired: 'Timed out. Please close this tab and tap the clock button in the app again.',
-      cam_tap: 'Tap the black area to show the camera.\nIf it stays black, tap reload in the address bar.',
-      cam_err: 'Cannot open the camera.\nPlease allow camera access for this site, then reload.',
+      cam_tap: 'Tap the black area to show the camera.\nIf it stays black, close this page and tap the clock button again.',
+      cam_err: 'Cannot open the camera.\nPlease allow camera access for this site, then tap the clock button again.',
       gps_denied_ios: 'Location is not allowed.\niPhone: Settings > Privacy & Security > Location Services > On, and Safari Websites > While Using.\nIn Safari tap aA > Website Settings > Location > Allow, then request location again.',
       gps_denied_and: 'Location is not allowed.\nTap the lock icon next to the address > Permissions > Location > Allow, then request again.\nAlso turn on Location on the device.',
       gps_fail: 'Could not get your location.\nTurn on Location and Wi-Fi, then request again.',
       sent: 'Sent back to the app.\nPlease close this tab or return to the attendance app.',
       saving: 'Saving... please wait, do not close this page.',
       close_tab: 'You can close this tab now.',
+      sent_app: 'Photo sent to the app for saving.\nTap below to go back and check the result in the app.',
       back_in: 'Returning to the app in ', back_now: 'Back to the app',
       net_err: 'Could not save (network problem).\nCheck your connection and tap Send again.',
       resend: 'Send again',
@@ -155,6 +184,8 @@
     token = (typeof d.token === 'string' && d.token.length >= 8 && d.token.length <= 200) ? d.token : null;
     execUrl = (typeof d.execUrl === 'string' && EXEC_RE.test(d.execUrl)) ? d.execUrl : null;
     lang = (d.lang === 'en') ? 'en' : 'th';
+    window.__CAM_INIT__ = { nonce: nonce, action: action, token: token, execUrl: execUrl };   // ให้ serverLog ใช้
+    trace('หน้ากล้องเปิดแล้ว (github)');
     start(typeof d.name === 'string' ? d.name.slice(0, 80) : '');
   });
 
@@ -234,7 +265,9 @@
     if (live) { playVideo(); watchVideo(); } else { startCamera(); }
   });
   // iPhone ปิดกล้องเมื่อสลับแท็บ/แอป -> กลับมาแล้วเปิดใหม่ให้อัตโนมัติ
+  window.addEventListener('pagehide', function () { if (!finished) trace('หน้ากล้องถูกปิด/ซ่อนก่อนถ่าย'); });
   document.addEventListener('visibilitychange', function () {
+    if (document.hidden && IS_IOS_UA) trace('หน้ากล้องไปอยู่เบื้องหลัง finished=' + finished);
     if (document.hidden || finished || !appOrigin) return;
     var live = stream && stream.getVideoTracks().some(function (tr) { return tr.readyState === 'live'; });
     if (!live) startCamera(); else { playVideo(); if (!$('video').videoWidth) watchVideo(); }
@@ -276,19 +309,45 @@
   }
 
   $('btnShot').onclick = function () {
+    try { doShot(); }
+    catch (err) {
+      diag('shot: ' + (err && err.message || err));
+      // ถ้าได้รูปแล้วแต่ส่งตรงพัง ให้แอปบันทึกแทน
+      if (photo && gps && openerAlive()) { finished = true; stopAll(); show('main', false); if (!sendToApp()) diag('sendToApp failed'); }
+      else { finished = false; updateShot(); }
+    }
+  };
+  function doShot() {
     var v = $('video');
     if (!camReady || !gps || finished) return;
     if (!v.videoWidth) { camReady = false; updateShot(); playVideo(); watchVideo(); $('camHelp').textContent = t('cam_tap'); show('camHelp', true); return; }
+    finished = true; $('btnShot').disabled = true;        // กันกดซ้ำระหว่างจับภาพ
+    trace('เริ่มจับภาพ ' + v.videoWidth + 'x' + v.videoHeight);
+    // [5.5] เว้นจังหวะให้ log ถูกส่งออกไปก่อน แล้วค่อยจับภาพ (ถ้าเครื่องค้าง/ล่มตอนจับภาพ จะรู้ว่าล่มที่ขั้นนี้)
+    setTimeout(function () {
+      try { capture(); }
+      catch (err) {
+        diag('capture: ' + (err && err.message || err));
+        finished = false; playVideo(); updateShot();
+      }
+    }, 120);
+  }
+  // [5.5] จับภาพแบบเดียวกับหน้าทดสอบที่ผ่านบน iPhone: canvas นอกหน้า, ไม่กลับด้าน, หยุดวิดีโอก่อนวาด
+  function capture() {
+    var v = $('video');
     var MAX_W = 640, w = v.videoWidth, h = v.videoHeight;
     if (w > MAX_W) { h = Math.round(h * MAX_W / w); w = MAX_W; }
-    var c = $('shot'); c.width = w; c.height = h;
-    var ctx = c.getContext('2d'); ctx.save(); ctx.scale(-1, 1); ctx.drawImage(v, -w, 0, w, h); ctx.restore();
+    try { v.pause(); } catch (e) {}
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(v, 0, 0, w, h);
     photo = c.toDataURL('image/jpeg', 0.7);
-    finished = true;
+    c.width = 1; c.height = 1;                            // คืนหน่วยความจำ canvas
+    trace('ได้รูป ' + Math.round(photo.length / 1024) + ' KB');
     stopAll(); show('main', false);
     if (token && execUrl) saveDirect();
     else if (!sendToApp()) { show('done', true); $('done').className = 'msg err'; $('done').textContent = t('no_opener'); }
-  };
+  }
+
 
   function openerAlive() { try { return !!(window.opener && !window.opener.closed); } catch (e) { return false; } }
 
@@ -297,13 +356,14 @@
     try {
       window.opener.postMessage({ type: 'cam-result', nonce: nonce, action: action, photo: photo, gps: gps, acc: gpsAcc }, appOrigin);
     } catch (err) { return false; }
-    show('saving', false); show('done', true); $('done').className = 'msg ok'; $('done').textContent = t('sent');
-    setTimeout(goBack, 800);
+    show('saving', false); show('done', true); $('done').className = 'msg'; $('done').textContent = t('sent_app');
+    $('btnBack').textContent = t('back_now'); show('btnBack', true);
     return true;
   }
 
   // [เฟส 3] บันทึกเวลาเองผ่าน doPost แล้วแสดงผลจากเซิร์ฟเวอร์ (ไม่ปิดแท็บเอง เพื่อไม่ให้เบราว์เซอร์เด้งไปหน้าอื่น)
   function saveDirect() {
+    trace('กดถ่ายแล้ว กำลังส่ง doPost');
     show('btnResend', false); show('done', false);
     show('saving', true); $('saving').textContent = t('saving');
     var body = JSON.stringify({ type: 'cam-clock', token: token, action: action, photo: photo, gps: gps, acc: gpsAcc });
@@ -311,14 +371,21 @@
     var to = setTimeout(function () { if (ctrl) ctrl.abort(); }, 45000);
     fetch(execUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: body,
                      redirect: 'follow', signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          try { return JSON.parse(txt); }
+          catch (e) { throw new Error('HTTP ' + r.status + ' ไม่ใช่ JSON: ' + txt.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)); }
+        });
+      })
       .then(function (res) {
         clearTimeout(to);
+        trace('ผลบันทึก: ' + (res && res.status) + ' ' + String((res && res.message) || '').slice(0, 120));
         showResult(res && res.status === 'SUCCESS', String((res && res.message) || ''));
         try { window.opener.postMessage({ type: 'cam-done', nonce: nonce, response: { status: res.status, message: res.message } }, appOrigin); } catch (e) {}
       })
-      .catch(function () {
+      .catch(function (err) {
         clearTimeout(to);
+        diag('save: ' + (err && err.name === 'AbortError' ? 'หมดเวลา 45 วินาที' : (err && err.message || err)));
         // ส่งเองไม่ได้: ถ้าแท็บแอปยังอยู่ ให้แอปบันทึกแทน ไม่งั้นให้กดส่งใหม่ (เซิร์ฟเวอร์กันลงซ้ำอยู่แล้ว)
         if (openerAlive() && sendToApp()) return;
         show('saving', false); show('done', true); $('done').className = 'msg err'; $('done').textContent = t('net_err');
@@ -334,6 +401,7 @@
     $('done').className = 'msg ' + (ok ? 'ok' : 'err');
     $('done').textContent = msg;
     $('btnBack').textContent = t('back_now'); show('btnBack', true);
+    if (!ok) return;                        // ไม่สำเร็จ: ไม่ปิดเอง ให้อ่านข้อความก่อน
     var left = BACK_SEC;
     var tickBack = function () {
       if (left <= 0) { clearInterval(backTimer); goBack(); return; }
@@ -343,6 +411,7 @@
     tickBack(); backTimer = setInterval(tickBack, 1000);
   }
   function goBack() {
+    trace('กลับไปหน้าลงเวลา');
     if (backTimer) { clearInterval(backTimer); backTimer = null; }
     try { if (window.opener && !window.opener.closed) window.opener.focus(); } catch (e) {}
     try { window.close(); } catch (e) {}
